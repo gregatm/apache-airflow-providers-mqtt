@@ -60,7 +60,11 @@ class MqttSubscriberHook(MqttBaseHook):
         self.client.on_subscribe = on_subscribe
 
         self.log.debug("Subscribe to topics: %s", self.topics)
-        self.client.subscribe(self.topics)
+        if (type(self.topics) in [tuple, str]):
+            self.client.subscribe(self.topics)
+        else:
+            topics = [*map(lambda x: (x, 0) if type(x) == str else x, self.topics)]
+            self.client.subscribe(topics)
         
         self.client.on_message = on_message
 

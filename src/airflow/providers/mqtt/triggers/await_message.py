@@ -29,6 +29,9 @@ from airflow.providers.mqtt.version_compat import AIRFLOW_V_3_0_PLUS
 from airflow.providers.common.compat.module_loading import import_string
 from airflow.triggers.base import TriggerEvent
 
+import importlib
+import watchfiles
+
 if AIRFLOW_V_3_0_PLUS:
     from airflow.triggers.base import BaseEventTrigger
 else:
@@ -52,6 +55,12 @@ class AwaitMessageTrigger(BaseEventTrigger):
         self.apply_function_kwargs = apply_function_kwargs if apply_function_kwargs is None or "Encoding.VAR" not in apply_function_kwargs else apply_function_kwargs["Encoding.VAR"]
         self._subscriber = None
     
+    async def watcher(self, module):
+        watch = module.__file__
+        self.reload_event = asyncio.Event()
+        async for changes in watchfiles.awatch(watch, stop_event=self.reload_event):
+            asyncio.create_task(self.cleanup())
+
     def serialize(self) -> tuple[str, dict[str, Any]]:
         return (
                 "airflow.providers.mqtt.triggers.await_message.AwaitMessageTrigger",
@@ -63,19 +72,23 @@ class AwaitMessageTrigger(BaseEventTrigger):
                     "apply_function_kwargs": self.apply_function_kwargs
                 }
         )
-    
+
     async def run(self):
-        subscriber_hook = MqttSubscriberHook(topics=self.topics, mqtt_conn_id=self.mqtt_conn_id)
-        subscription = await subscriber_hook.get_subscription();
-        self._subscriber = subscriber_hook
-        isRunning = True
         message_processing = None
         if self.apply_function:
-            message_processing = import_string(self.apply_function)
+            (module_str, self.apply_attr) = self.apply_function.rsplit(".", 1)
+            self.apply_module = importlib.import_module(module_str)
+            importlib.reload(self.apply_module)
+            message_processing = getattr(self.apply_module, self.apply_attr)
+            self.watch_handle = asyncio.create_task(self.watcher(self.apply_module))
             message_processing_async = inspect.iscoroutinefunction(message_processing)
             message_processing = partial(
                 message_processing, *(self.apply_function_args or ()), **(self.apply_function_kwargs or {})
             )
+        subscriber_hook = MqttSubscriberHook(topics=self.topics, mqtt_conn_id=self.mqtt_conn_id)
+        subscription = await subscriber_hook.get_subscription();
+        self._subscriber = subscriber_hook
+        isRunning = True
         while isRunning:
             try:
                 msg = await subscription.get()
@@ -100,6 +113,7 @@ class AwaitMessageTrigger(BaseEventTrigger):
     
     async def cleanup(self) -> None:
         await self._subscriber.cleanup()
+        self.reload_event.set()
 
 
 
