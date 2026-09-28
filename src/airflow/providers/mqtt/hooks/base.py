@@ -153,11 +153,16 @@ class MqttBaseHook(BaseHook):
         
         def mqtt_on_connect_fail(client, userdata):
             self.log.error("Failed to connect to broker")
+            if userdata:
+                userdata.get_loop().call_soon_threadsafe(userdata.set_exception, ValueError("Unknown host"))
+                client.loop_stop()
+            client.user_data_set(None)
 
         def mqtt_on_disconnect(client, userdata, flags, rc, properties):
             self.log.error("Disconnected from broker, rc = %s", rc)
-            client.reconnect()
-        
+            client.loop_stop()
+            self.on_disconnected();
+
         if password != None:
             client.username_pw_set(username, password)
         
@@ -172,19 +177,42 @@ class MqttBaseHook(BaseHook):
 
         return await connected
     
+    def on_disconnected(self):
+        pass
+
     def disconnect(self) -> asyncio.Future[None]:
         
         loop = asyncio.get_running_loop()
         fut = loop.create_future()
         def mqtt_final_on_disconnect(client, userdata, flags, rc, properties):
             self.log.info("Disconnected mqtt client")
-            fut.get_loop().call_soon_threadsafe(fut.set_result, None)
             client.loop_stop()
+            if not fut.done():
+                fut.get_loop().call_soon_threadsafe(
+                    lambda f: f.set_result(None) if not fut.done() else None, fut
+                    )
         
         self._client.on_disconnect = mqtt_final_on_disconnect
+        if not self._client.is_connected():
+            self.log.info("Shutdown mqtt client")
+            self._client.loop_stop()
+            fut.get_loop().call_soon_threadsafe(fut.set_result, None)
+        
         self._client.disconnect()
         return fut
 
+    async def atest_connection(self):
+        try:
+            await self.get_conn()
+        except Exception as e:
+            return False, str(e)
+        finally:
+            await self.disconnect()
+        return True, "Connection successful"
+
     def test_connection(self) -> tuple[bool, str]:
-        return True, "Connection test dummy"
+        try:
+          return asyncio.run(self.atest_connection())         
+        except Exception as e:
+          return False, str(e)
 

@@ -73,6 +73,11 @@ class MqttSubscriberHook(MqttBaseHook):
         return self.queue
     
     async def cleanup(self):
+        print("i am sub cleanup")
         self.queue.shutdown()
         await super().disconnect()
+
+    def on_disconnected(self):
+        super().on_disconnected()
+        self.queue.shutdown()
 

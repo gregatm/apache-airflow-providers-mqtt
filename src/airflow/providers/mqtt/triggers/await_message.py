@@ -112,7 +112,8 @@ class AwaitMessageTrigger(BaseEventTrigger):
                 self.log.debug("Trigger ended due to queue shutting down")
     
     async def cleanup(self) -> None:
-        await self._subscriber.cleanup()
+        if (self._subscriber):
+            await self._subscriber.cleanup()
         self.reload_event.set()
 
 
