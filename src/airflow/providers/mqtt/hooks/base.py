@@ -33,13 +33,13 @@ class MqttBaseHook(BaseHook):
     conn_type = "mqtt"
     hook_name = "MQTT"
 
-    def __init__(self, mqtt_config_id=default_conn_name, *args, **kwargs):
+    def __init__(self, mqtt_conn_id=default_conn_name, *args, **kwargs):
         super().__init__()
-        self.mqtt_config_id = mqtt_config_id
+        self.mqtt_conn_id = mqtt_conn_id
 
     async def get_conn(self) -> mqtt.Client:
 
-        config = await self.aget_connection(self.mqtt_config_id)
+        config = await self.aget_connection(self.mqtt_conn_id)
         
         loop = asyncio.get_running_loop()
         connected = loop.create_future()
